@@ -17,6 +17,104 @@
 
 <img alt="Three layers: your app on top, Gleaner in the middle, Apple's on-device AI at the bottom with its context window. Small pieces of the data drop into the window, and the interests the model finds rise to the app; the rare ones are gold." src="docs/img/stack.png" width="100%">
 
+## Add it to your app
+
+Already calling Apple's model? Keep your `@Generable` type and change one call.
+
+**Before.** Works until the notes outgrow the window, then throws:
+
+```swift
+import FoundationModels
+
+@Generable struct Hobbies {
+    @Guide(description: "Hobbies, one or two words each", .maximumCount(12)) var items: [String]
+}
+
+let hobbies = try await LanguageModelSession()
+    .respond(to: "List this person's hobbies:\n\(notes.joined(separator: "\n"))", generating: Hobbies.self).content.items
+```
+
+**After.** Reads all of them:
+
+```swift
+import FoundationModels
+import Gleaner
+
+@Generable struct Hobbies: BatchOutput {          // add BatchOutput; the list must be called `items`
+    @Guide(description: "Hobbies, one or two words each", .maximumCount(12)) var items: [String]
+}
+
+let hobbies = try await Gleaner()
+    .extract(Hobbies.self, from: notes, goal: "List this person's hobbies.").items
+```
+
+`notes` is a `[String]`, one string per note. Both run on the same 2,000 invented notes (Apple M2, macOS 27.3):
+
+```text
+before   error: Content contains 23551 tokens, which exceeds the maximum allowed context size of 8192.
+after    13.5 s: running, bouldering, brewing, climbing, gardening, photography, film development, coffee, birding
+```
+
+### Install
+
+In Xcode: **File > Add Package Dependencies**, then paste `https://github.com/haplollc/Gleaner`. Or in `Package.swift`:
+
+```swift
+.package(url: "https://github.com/haplollc/Gleaner.git", from: "0.2.0")     // in dependencies
+.product(name: "Gleaner", package: "Gleaner")                               // in your target's dependencies
+```
+
+It needs iOS 26 or macOS 26, Swift 6, and a device with Apple Intelligence turned on. No API key, no server and no model
+to download or bundle: it uses the model Apple already ships.
+
+### In a SwiftUI view
+
+`Interests` is built in, so there is no type to write:
+
+```swift
+import Gleaner
+import SwiftUI
+
+struct InterestsView: View {
+    let notes: [String]
+    @State private var interests: [String] = []
+    @State private var status = "Reading..."
+
+    var body: some View {
+        List(interests, id: \.self) { Text($0) }
+            .overlay { if interests.isEmpty { Text(status) } }
+            .task {
+                do {
+                    interests = try await Gleaner().extract(Interests.self, from: notes, goal: "List this person's interests.").items
+                    if interests.isEmpty { status = "Nothing found" }
+                } catch {
+                    status = error.localizedDescription      // for example, Apple Intelligence is turned off
+                }
+            }
+    }
+}
+```
+
+### Ask your data a question
+
+```swift
+let index = NoteIndex()
+await index.add(notes)
+let answer = try await Gleaner().ask("What coffee gear does this person want?", over: index)
+print(answer.text)            // The person wants a coffee scale with a timer [4, 9, 16].
+```
+
+The numbers in brackets are the notes it cites, in `answer.sources`. The model is small and its citations can be off, so
+show the notes next to the answer.
+
+### Footprint
+
+| | |
+| --- | --- |
+| Added to your app | About 440 KB (one small Mac program built with and without Gleaner: release, arm64, symbols stripped) |
+| Source | 16 Swift files, about 2,200 lines |
+| Dependencies | None, only Apple's own frameworks |
+
 ## The problem
 
 Apple Intelligence gives your app a free, private language model that runs on the device. Like every language model, it
@@ -161,16 +259,10 @@ again, from cache: 0.05 s, 0 model calls), D (three questions over a local index
   `deck`, `ink`, `pen`, `lp`, `fig`, `journal`), so "noticed" and "grounded" can be generous for both approaches.
 - What Gleaner still missed: fountain pens and trail running.
 
-## Quick start
+## API
 
-Add Gleaner to your `Package.swift` dependencies:
-
-```swift
-.package(url: "https://github.com/haplollc/Gleaner.git", from: "0.2.0")
-```
-
-0.2.0 is the first release with these APIs (evidence, repeat removal, `Interests`, the chunk cap, `Gleaner.Configuration`).
-It needs iOS 26 or macOS 26, Swift 6, and a device with Apple Intelligence turned on. There are no other dependencies.
+Every call in detail. To install Gleaner, see [Add it to your app](#add-it-to-your-app). 0.2.0 is the first release with
+these APIs (evidence, repeat removal, `Interests`, the chunk cap, `Gleaner.Configuration`).
 
 ### Extract
 
