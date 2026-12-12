@@ -3,7 +3,7 @@ import FoundationModels
 
 /// Apple's on-device model (Apple Intelligence) as a `SmallModel`.
 ///
-/// Every call opens a fresh `LanguageModelSession`, so no history ever eats the 4,096-token window.
+/// Every call opens a fresh `LanguageModelSession`, so no history ever eats the window.
 /// Sampling is greedy: the same input gives the same answer, which also makes the cache honest.
 public struct FoundationModelsAdapter: SmallModel {
     private let base: SystemLanguageModel
@@ -15,11 +15,13 @@ public struct FoundationModelsAdapter: SmallModel {
 
     public var name: String { "apple.systemlanguagemodel" }
 
-    /// 4,096 on every OS release so far. Read from the model on iOS/macOS 26.4+, fixed on 26.0 to 26.3.
+    /// Read from the model on iOS/macOS 26.4+: 4,096 tokens on OS 26 and on macOS 27 in November 2026, 8,192 on
+    /// macOS 27.3 (measured, and confirmed by the model's own overflow error, "maximum allowed context size of 8192").
+    /// Fixed at 4,096 on 26.0 to 26.3.
     public var contextSize: Int {
         if #available(iOS 26.4, macOS 26.4, *) {
             let n = base.contextSize
-            // A hosted test process can report 0; the real window is still 4,096.
+            // A hosted test process can report 0; fall back to the smallest real window.
             return n > 0 ? n : 4096
         }
         return 4096

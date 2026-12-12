@@ -1,6 +1,7 @@
 import Accelerate
 import Foundation
 import NaturalLanguage
+import Synchronization
 
 /// Turns text into a vector so similar meanings land close together.
 public protocol TextEmbedder: Sendable {
@@ -8,6 +9,12 @@ public protocol TextEmbedder: Sendable {
     var name: String { get }
     /// An L2-normalised vector, or `nil` when the text has no usable words.
     func embed(_ text: String) async -> [Float]?
+    /// How many `embed` calls may usefully run at once. `NoteIndex` embeds up to this many notes in parallel.
+    var parallelism: Int { get }
+}
+
+extension TextEmbedder {
+    public var parallelism: Int { 1 }
 }
 
 func normalized(_ v: [Float]) -> [Float]? {
@@ -24,26 +31,40 @@ func normalized(_ v: [Float]) -> [Float]? {
 /// This is the default. It is fast (about a millisecond a note) and good for short notes and queries.
 public struct SentenceEmbedder: TextEmbedder {
     public let language: NLLanguage
-    private let box: Box
-    /// NLEmbedding is not safe to call from two threads at once (it crashes), so calls take turns.
+    private let pool: [Box]
+    private let turn = Turn()
+    /// One NLEmbedding is not safe to call from two threads at once (it crashes), so each copy has its own lock.
     private final class Box: @unchecked Sendable {
         let embedding: NLEmbedding
         let lock = NSLock()
         init(_ e: NLEmbedding) { embedding = e }
         func vector(for text: String) -> [Double]? { lock.withLock { embedding.vector(for: text) } }
     }
+    private final class Turn: Sendable {
+        let next = Atomic<Int>(0)
+        func take(_ count: Int) -> Int { next.wrappingAdd(1, ordering: .relaxed).oldValue % count }
+    }
 
     public var name: String { "NLEmbedding.sentence.\(language.rawValue)" }
+    public var parallelism: Int { pool.count }
 
     /// `nil` when the system has no sentence embedding for `language`.
-    public init?(language: NLLanguage = .english) {
-        guard let e = NLEmbedding.sentenceEmbedding(for: language) else { return nil }
+    ///
+    /// - Parameter instances: copies of Apple's model to keep. Separate copies run in parallel and give the same
+    ///   vectors: 614 notes took 2.7 s with one copy, 1.7 s with two and 1.5 s with four (M2). Two is the default,
+    ///   to keep memory low on a phone.
+    public init?(language: NLLanguage = .english, instances: Int = 2) {
+        var pool: [Box] = []
+        for _ in 0..<max(1, instances) {
+            guard let e = NLEmbedding.sentenceEmbedding(for: language) else { return nil }
+            pool.append(Box(e))
+        }
         self.language = language
-        self.box = Box(e)
+        self.pool = pool
     }
 
     public func embed(_ text: String) async -> [Float]? {
-        guard let v = box.vector(for: text) else { return nil }
+        guard let v = pool[turn.take(pool.count)].vector(for: text) else { return nil }
         return normalized(v.map(Float.init))
     }
 }

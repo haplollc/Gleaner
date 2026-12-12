@@ -33,7 +33,7 @@ extension Gleaner {
                                        extraFixed: await measurer.count(question, model: model) + 24)
         let context = await index.pack(for: question, tokenBudget: budget.input, k: options.k, mode: options.mode)
         let prompt = "Notes:\n\(context.text)\n\nQuestion: \(question)"
-        let answer = try await structured(type, instructions: instructions, prompt: prompt, run: run)
+        let answer = try await structured(type, instructions: instructions, prompt: prompt, maxTokens: options.answerTokens + 40, run: run)
         return (answer, context.hits, run.snapshot())
     }
 

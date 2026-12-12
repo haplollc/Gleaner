@@ -8,7 +8,7 @@ comes from a paper's abstract and not from rerunning the experiment, it says so.
 
 | Fact | Source |
 | --- | --- |
-| The context window is **4,096 tokens per session**. Instructions, every prompt, tool definitions and their output, `@Generable` schemas, and the model's own answers all share it. | [TN3193: Managing the on-device foundation model's context window](https://developer.apple.com/documentation/technotes/tn3193-managing-the-on-device-foundation-model-s-context-window) |
+| The context window is **4,096 tokens per session** in Apple's documentation (it is 8,192 on macOS 27.3, see the update below). Instructions, every prompt, tool definitions and their output, `@Generable` schemas, and the model's own answers all share it. | [TN3193: Managing the on-device foundation model's context window](https://developer.apple.com/documentation/technotes/tn3193-managing-the-on-device-foundation-model-s-context-window) |
 | A token is roughly 3 to 4 characters of English, about one character for Chinese, Japanese and Korean. | TN3193, citing [WWDC25 session 286](https://developer.apple.com/videos/play/wwdc2025/286/) |
 | `SystemLanguageModel.contextSize` and `tokenCount(for:)` (instructions, prompt, tools, schema, transcript entries) arrive in **iOS and macOS 26.4**. Before that the number is 4,096 and you estimate. | [`tokenCount(for:)`](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel/tokencount(for:)) availability, TN3193 revision history (2026-03-31) |
 | Overflow throws `.exceededContextWindowSize` and the session cannot answer again. | TN3193 |
@@ -16,9 +16,14 @@ comes from a paper's abstract and not from rerunning the experiment, it says so.
 | The model is about 3 billion parameters. | [Apple Intelligence Foundation Language Models Tech Report 2025](https://arxiv.org/abs/2507.13575) |
 | Apple's own advice: split a big task into steps with a fresh session each, summarize chunks then summarize the summaries, carry the previous result into the next prompt, ask for less output, keep prompts to 1 to 3 paragraphs, keep `@Generable` types small, give the model 3 to 5 tools at most, and use retrieval for large knowledge bases. | TN3193 |
 
-**On "8k".** The owner of this project remembered 8k. The number in Apple's documentation is 4,096, and a real run on a
-Mac with Apple Intelligence reported `contextSize` = 4096 (see the README). Some cloud models have 8k windows, which may
-be where the memory comes from.
+**On "8k".** The owner of this project remembered 8k. The number in Apple's documentation is 4,096, and a run on a
+Mac with Apple Intelligence on November 17, 2026 (macOS 27) reported `contextSize` = 4096.
+
+**Update, December 11, 2026.** On macOS 27.3 the same Mac reports `contextSize` = 8192, and an oversized prompt fails with
+"Content contains 8195 tokens, which exceeds the maximum allowed context size of 8192." So the window doubled in a 27.x
+update. Gleaner reads `contextSize` from the model, so it uses whatever the OS gives; only the 26.0 to 26.3 fallback is a
+fixed 4,096. A bigger window did not mean bigger reads were better: one 6,300-token chunk came back with 1 interest, the
+same records in 2,000-token chunks with 24, which is why `Configuration.maxChunkTokens` defaults to 2,000.
 
 A few things measured while building this (macOS 27, Apple silicon):
 
@@ -86,7 +91,7 @@ and the model only reads small slices, is the same.
 
 Liu et al., [Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/abs/2307.03172) (2023):
 accuracy is best when the relevant text is at the start or end of the input and drops when it sits in the middle.
-Even with a 4k window this matters.
+Even with a small window (4,096 tokens in Apple's documentation, 8,192 on macOS 27.3) this matters.
 
 - **In Gleaner:** retrieved notes are ordered best first and second best last (`Packing.edgeOrder`), and the task is
   restated after the data in every map prompt.
@@ -115,7 +120,7 @@ Even with a 4k window this matters.
   percent (to 1.9 percent), after prepending a short context line to each chunk. The numbers are theirs, on their data.
 - **In Gleaner:** `NoteIndex` does BM25 + `NLEmbedding` + RRF, drops near-duplicates, and packs to a token budget. A good
   habit that follows from Contextual Retrieval: write each note so it stands alone ("She runs trail races" beats
-  "also likes that"), because notes are retrieved without their neighbours. There is no reranker; with a 4k window
+  "also likes that"), because notes are retrieved without their neighbours. There is no reranker; with a window this small
   and 20 or fewer candidates, packing the top few is the rerank.
 
 ### Structured output
@@ -154,12 +159,12 @@ The memory layers of on-device chat apps tend to share three ideas:
 
 Gleaner keeps all three ideas: hybrid search, small packed context, and writing short standalone notes.
 
-## 5. What it means for a 4k model: the short list
+## 5. What it means for a small-window model: the short list
 
 1. **Budget every call.** Count instructions and schema, reserve room for the answer, keep a margin. Overflowing wastes
    a whole call.
 2. **Small, specific tasks.** One question per call, a short imperative instruction, a short answer with a `maximumCount`.
-3. **Fresh session per call.** History is the enemy of a 4k window. Carry state yourself, as short notes.
+3. **Fresh session per call.** History is the enemy of a small window. Carry state yourself, as short notes.
 4. **Structured in, structured out.** Number the records; return `@Generable` items; pass items, not prose, between stages.
 5. **Merge as a tree, in order.** Cheap, parallelizable in principle, and keeps recency and ordering.
 6. **Keep the raw data out of the prompt and look it up.** Hybrid retrieval, packed to a budget, best at the edges.
