@@ -10,7 +10,8 @@ struct LiveModelTests {
     @Test func theRealWindowAndTokenCountAreWhatTheDocsSay() async throws {
         let model = FoundationModelsAdapter()
         guard await model.availability().isAvailable else { Issue.record("Apple Intelligence unavailable here"); return }
-        #expect(model.contextSize == 4096)
+        // 4,096 on OS 26 and macOS 27 before 27.3, 8,192 on macOS 27.3 (see FoundationModelsAdapter.contextSize).
+        #expect([4096, 8192].contains(model.contextSize))
         let n = await model.tokenCount(of: "Hello there, this is a test.")
         #expect((n ?? 0) > 0)
     }

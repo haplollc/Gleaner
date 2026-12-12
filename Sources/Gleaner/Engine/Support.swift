@@ -60,13 +60,25 @@ public struct RunReport: Sendable, Equatable, CustomStringConvertible {
     public var failures = 0
     public var deadlineHit = false
     public var seconds: TimeInterval = 0
+    /// Records passed in, and how many of them were exact repeats read only once (`ExtractOptions.dedupe`).
+    public var records = 0
+    public var duplicates = 0
+    /// Items dropped because no record supported them (`ExtractOptions.requireEvidence`).
+    public var unsupported = 0
+    /// Seconds spent waiting on the model. The rest of `seconds` is Gleaner's own work.
+    public var modelSeconds: TimeInterval = 0
 
     public init() {}
 
+    /// Records read per second of wall time.
+    public var recordsPerSecond: Double { seconds > 0 ? Double(records) / seconds : 0 }
+
     public var description: String {
         "calls \(modelCalls) (+\(cacheHits) cached), prompt tokens \(promptTokens), biggest prompt \(biggestPrompt), "
+        + (records > 0 ? "records \(records) (\(duplicates) repeats read once), " : "")
         + "chunks \(chunksRead)/\(chunksTotal), split retries \(splitRetries), skipped \(skippedRecords), failures \(failures), "
-        + "\(deadlineHit ? "deadline hit, " : "")\(String(format: "%.1f", seconds)) s"
+        + (unsupported > 0 ? "unsupported items dropped \(unsupported), " : "")
+        + "\(deadlineHit ? "deadline hit, " : "")model \(String(format: "%.1f", modelSeconds)) s of \(String(format: "%.1f", seconds)) s"
     }
 }
 

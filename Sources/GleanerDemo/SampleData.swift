@@ -8,7 +8,8 @@ struct SampleData {
         let name: String
         let weight: Double              // share of the personal records
         let olderOnly: Bool             // concentrated in the older 60% of the export
-        let keywords: [String]          // an idea "covers" the interest when its text has one of these
+        let keywords: [String]          // an idea "covers" the interest when it uses one of these as a word ("record" alone
+                                        // is left out: the model often writes "the records mention", meaning the data)
         let posts: [String]
         let searches: [String]
     }
@@ -26,7 +27,7 @@ struct SampleData {
         Interest(name: "houseplants", weight: 0.09, olderOnly: false, keywords: ["plant", "fern", "monstera", "pothos", "fig", "terrarium", "repot"],
                  posts: ["Why your fiddle leaf fig is dropping leaves", "Propagating pothos in water, week three roots", "Repotting a monstera without crying", "Rare calathea spotted at a tiny nursery", "Grow light shelf setup for a dark apartment"],
                  searches: ["self watering planter small", "fiddle leaf fig brown spots", "plant mister brass", "grow light full spectrum clip", "terracotta pots with saucers"]),
-        Interest(name: "vinyl records", weight: 0.08, olderOnly: false, keywords: ["vinyl", "record", "turntable", "jazz", "lp"],
+        Interest(name: "vinyl records", weight: 0.08, olderOnly: false, keywords: ["vinyl", "record store", "record player", "turntable", "jazz", "lp"],
                  posts: ["Crate digging finds: a 1972 jazz pressing for five dollars", "Cleaning vinyl with a carbon fiber brush", "Turntable cartridge upgrade, is it audible?", "Blue Note reissue series, worth it", "Record store day lines were wild"],
                  searches: ["record cleaning solution", "turntable under 400", "inner sleeves anti static", "70s soul compilations vinyl", "record frame wall mount"]),
         Interest(name: "trail running", weight: 0.07, olderOnly: false, keywords: ["trail", "running", "ultra", "hydration", "vest", "socks"],
@@ -110,19 +111,24 @@ struct SampleData {
         return Dataset(posts: records(count: postCount, isPost: true), searches: records(count: searchCount, isPost: false))
     }
 
+    /// Whether `text` uses `keyword` as a word, allowing a common ending: "climb" matches "climbing" and "pen"
+    /// matches "pens", but "trail" does not match "trailhead" and "ink" does not match "think". Plain substring
+    /// matching once counted "trail running" from a birding idea about a trailhead.
+    static func mentions(_ text: String, _ keyword: String) -> Bool {
+        let pattern = "\\b" + NSRegularExpression.escapedPattern(for: keyword) + "(?:s|es|ing|ed|er|ers|y)?\\b"
+        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Which of the person's interests an idea's text touches.
     static func covered(by ideas: [String]) -> [String] {
-        let text = ideas.joined(separator: " ").lowercased()
-        return interests.filter { i in i.keywords.contains { text.contains($0) } }.map(\.name)
+        let text = ideas.joined(separator: " ")
+        return interests.filter { i in i.keywords.contains { mentions(text, $0) } }.map(\.name)
     }
 
     /// The share of ideas that touch any of the person's real interests.
     static func grounded(_ ideas: [String]) -> Double {
         guard !ideas.isEmpty else { return 0 }
-        let hits = ideas.filter { idea in
-            let t = idea.lowercased()
-            return interests.contains { i in i.keywords.contains { t.contains($0) } }
-        }
+        let hits = ideas.filter { idea in interests.contains { i in i.keywords.contains { mentions(idea, $0) } } }
         return Double(hits.count) / Double(ideas.count)
     }
 }

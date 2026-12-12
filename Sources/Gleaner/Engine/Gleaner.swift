@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import os
 
 /// Makes a small on-device model effective on a lot of data.
 ///
@@ -23,6 +24,10 @@ public final class Gleaner: Sendable {
         public var callTimeout: Duration = .seconds(90)
         /// How many times a failing chunk is halved before its records are skipped.
         public var maxSplitDepth = 6
+        /// The most tokens of records one call reads, however big the window. Measured on Apple's model (macOS 27.3,
+        /// 8,192-token window): one 6,300-token chunk came back with 1 interest, the same records in 2,000-token chunks
+        /// with 24. A bigger window is not free recall. `nil` fills whatever the window leaves.
+        public var maxChunkTokens: Int? = 2_000
         /// Where answers are kept. `nil` turns caching off.
         public var cache: (any ResultCache)?
 
@@ -79,16 +84,18 @@ public final class Gleaner: Sendable {
 
     // MARK: One model call
 
+    /// One structured call. `maxTokens` caps the answer: a call that would run past it fails fast (an unreadable
+    /// answer) instead of writing until the timeout.
     func structured<T: Generable & Sendable>(
-        _ type: T.Type, instructions: String, prompt: String, run: RunRecorder
+        _ type: T.Type, instructions: String, prompt: String, maxTokens: Int? = nil, run: RunRecorder
     ) async throws -> T {
-        let key = Hashing.key(model.name, "structured", String(describing: type), instructions, prompt)
+        let key = Hashing.key(model.name, "structured", String(describing: type), maxTokens.map(String.init) ?? "", instructions, prompt)
         let schemaTokens = await measurer.schemaTokens(type, model: model)
         return try await perform(
             key: key, instructions: instructions, prompt: prompt, schemaTokens: schemaTokens, run: run,
             encode: { $0.generatedContent.jsonString },
             decode: { try? T(GeneratedContent(json: $0)) },
-            call: { [model] in try await model.respond(type, instructions: instructions, prompt: prompt, maxResponseTokens: nil) }
+            call: { [model] in try await model.respond(type, instructions: instructions, prompt: prompt, maxResponseTokens: maxTokens) }
         )
     }
 
@@ -124,15 +131,38 @@ public final class Gleaner: Sendable {
             run.update { $0.modelCalls += 1; $0.promptTokens += total; $0.biggestPrompt = max($0.biggestPrompt, total) }
             var limit = configuration.callTimeout
             if let left = run.remaining { limit = min(limit, .seconds(max(1, left))) }
+            // Every call is a signpost interval, so Instruments (os_signpost, subsystem "Gleaner") shows the timeline.
+            let interval = Self.signposter.beginInterval("model call", id: Self.signposter.makeSignpostID(), "\(total) prompt tokens")
+            let started = ContinuousClock.now
+            defer {
+                Self.signposter.endInterval("model call", interval)
+                let spent = ContinuousClock.now - started
+                run.update { $0.modelSeconds += Double(spent.components.seconds) + Double(spent.components.attoseconds) / 1e18 }
+            }
             result = try await Self.withTimeout(limit, call)
         } catch {
             await gate.release()
             throw error
         }
         await gate.release()
+        if Self.tracing {
+            FileHandle.standardError.write(Data("""
+            ---- gleaner call (\(total) prompt tokens)
+            [instructions] \(instructions)
+            [prompt]
+            \(prompt)
+            [answer] \(encode(result))
+
+            """.utf8))
+        }
         if let cache = configuration.cache { await cache.store(encode(result), for: key) }
         return result
     }
+
+    /// `GLEANER_TRACE=1` prints every prompt and answer to standard error: what the model saw, and what it said.
+    static let tracing = ProcessInfo.processInfo.environment["GLEANER_TRACE"] == "1"
+
+    static let signposter = OSSignposter(subsystem: "Gleaner", category: "Model")
 
     static func withTimeout<R: Sendable>(_ limit: Duration, _ op: @escaping @Sendable () async throws -> R) async throws -> R {
         try await withThrowingTaskGroup(of: R.self) { group in

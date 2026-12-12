@@ -104,7 +104,7 @@ struct PipelineTests {
     @Test func laterPassesToldWhatWasAlreadyFound() async throws {
         let model = echoModel()
         let g = Gleaner(model: model)
-        _ = try await g.extract(Ideas.self, from: sampleRecords(80, width: 6), goal: "x", options: ExtractOptions(passes: 2))
+        _ = try await g.extract(Ideas.self, from: sampleRecords(80, width: 6), goal: "x", options: ExtractOptions(passes: 2, newOnly: false))
         let pass2 = model.calls.filter { $0.prompt.contains("Already found") }
         #expect(!pass2.isEmpty)
         #expect(pass2.allSatisfy { $0.prompt.contains("record-") })
@@ -147,7 +147,8 @@ struct PipelineTests {
         wide.setDelay(.milliseconds(20))
         var c = Gleaner.Configuration(); c.concurrency = 3
         let g3 = Gleaner(model: wide, configuration: c)
-        _ = try await g3.extract(Ideas.self, from: sampleRecords(600, width: 20), goal: "a")
+        // Concurrency only applies when chunks are independent (newOnly makes each chunk wait for the one before).
+        _ = try await g3.extract(Ideas.self, from: sampleRecords(600, width: 20), goal: "a", options: ExtractOptions(newOnly: false))
         #expect(wide.maxConcurrentCalls > 1 && wide.maxConcurrentCalls <= 3)
     }
 

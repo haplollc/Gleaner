@@ -1,85 +1,133 @@
 
 === The model =======================================================
 availability: available
-context window: 4096 tokens
+context window: 8192 tokens
+settings: dedupe on, new-only off, chunk cap 2000, output Interests (cited records)
 
 === The data (invented) =============================================
-1200 liked posts + 800 searches = 2000 records, about 32619 tokens
-that is about 8.0x the whole context window, before any instructions or answer
+1200 liked posts + 800 searches = 2000 records (614 unique), about 32619 tokens
+that is about 4.0x the whole context window, before any instructions or answer
 sample: Liked: New chalk bag drop from a small brand, hand stitched | Searched: how to tie a tie
 planted interests: bouldering, specialty coffee, sourdough baking, houseplants, vinyl records, trail running, board games, film photography, birdwatching, fountain pens
 
 === A. One prompt, truncated to fit =================================
-fits 165 of 2000 records (the newest 8%), 2905 prompt tokens
-took 15.6 s, 1 model call
-  - New chalk bag drop from a small brand, hand stitched: They liked this and mentioned it multiple times.
-  - Fingerboard hangs for tendon health, a thread: They liked this and called it 'so good'.
-  - My morning V60 routine, kettle with a gooseneck: They liked this and described it as 'so good'.
-  - Single origin from Ethiopia tastes like blueberry jam: They liked this and saved it for later.
-  - Merino socks that survive blisters: They liked this and mentioned it for the weekend.
-  - Grow light shelf setup for a dark apartment: They liked this and mentioned it was 'on sale'.
+fits 384 of 2000 records (the newest 19%), 6813 prompt tokens
+took 21.2 s, 1 model call
+  - New chalk bag drop from a small brand, hand stitched: The person likes chalk and mentioned a new chalk bag drop from a small brand, hand stitched.
+  - My morning V60 routine, kettle with a gooseneck: The person likes coffee rituals and the records reference a morning V60 routine with a kettle with a gooseneck.
+  - Single origin from Ethiopia tastes like blueberry jam: The person enjoys unique food experiences and the records mention single origin from Ethiopia tasting like blueberry jam.
+  - Fingerboard hangs for tendon health, a thread: The person cares about physical activity and the records reference fingerboard hangs for tendon health.
+  - Merino socks that survive blisters: The person engages in physical activities and the records mention merino socks that survive blisters.
+  - Turntable cartridge upgrade, is it audible?: The person is interested in audio equipment and the records reference a turntable cartridge upgrade, is it audible?
 
-=== B. Gleaner: read each section for topics, merge, then look up evidence per topic ===
-Reading your liked posts: 10 topics. calls 19 (+0 cached), prompt tokens 53600, biggest prompt 3113, chunks 18/18, split retries 0, skipped 0, failures 0, 313.1 s
-    climbing; running; baking; coffee; gardening; music; writing; cycling; books; art
-Reading your searches: 10 topics. calls 12 (+0 cached), prompt tokens 29469, biggest prompt 2963, chunks 11/11, split retries 0, skipped 0, failures 0, 140.5 s
-    climbing; bouldering; hiking; gardening; coffee; vinyl; cooking; music; books; birds
-merged topics (12): climbing; climbing; running; baking; coffee; coffee; gardening; gardening; music; music; books; birds
-indexed 614 unique records with NLEmbedding.sentence.en in 18.9 s
+=== A2. One prompt, duplicates removed first, truncated to fit ======
+fits 351 of 614 unique records (the newest 57%), 6738 prompt tokens
+took 18.9 s, 1 model call
+  - New chalk bag drop from a small brand, hand stitched: The person likes new chalk bags and mentioned a small brand with hand stitching.
+  - Single origin from Ethiopia tastes like blueberry jam: The person enjoys single origin coffees and liked a specific Ethiopian single origin tasting like blueberry jam.
+  - My morning V60 routine, kettle with a gooseneck: The person likes morning coffee routines and mentioned a V60 setup with a gooseneck kettle.
+  - Single origin from Ethiopia tastes like blueberry jam: The person enjoys single origin coffees and liked a specific Ethiopian single origin tasting like blueberry jam.
+  - Single origin from Ethiopia tastes like blueberry jam: The person enjoys single origin coffees and liked a specific Ethiopian single origin tasting like blueberry jam.
+  - Single origin from Ethiopia tastes like blueberry jam: The person enjoys single origin coffees and liked a specific Ethiopian single origin tasting like blueberry jam.
 
-total 509.1 s (index 18.9 s), 40 model calls, 87024 prompt tokens, 29/29 chunks read, 0 split retries, 0 skipped records
+=== B. Gleaner: read each section, merge, then look up evidence per interest ===
+Reading your liked posts: 10 interests. calls 4 (+0 cached), prompt tokens 6815, biggest prompt 2000, records 1200 (880 repeats read once), chunks 4/4, split retries 0, skipped 0, failures 0, unsupported items dropped 3, model 8.0 s of 8.3 s
+    climbing; coffee; baking; gardening; games; music; bouldering; vinyl; film; plants
+      climbing  <- Liked: Climbing shoe resole before and after
+      coffee  <- (no record mentions it)
+      baking  <- Liked: Recipe: five ingredient pasta bake
+      gardening  <- (no record mentions it)
+      games  <- Liked: Solo mode for a worker placement game | worth a try
+      music  <- (no record mentions it)
+      bouldering  <- Liked: Beginner bouldering tips: footwork before strength
+      vinyl  <- Liked: Cleaning vinyl with a carbon fiber brush
+      film  <- Liked: Pocket film camera, a love letter
+      plants  <- (no record mentions it)
+Reading your searches: 6 interests. calls 3 (+0 cached), prompt tokens 5118, biggest prompt 1865, records 800 (506 repeats read once), chunks 3/3, split retries 0, skipped 0, failures 0, unsupported items dropped 1, model 5.6 s of 5.8 s
+    climbing; coffee; vinyl; birding; film developing; film
+      climbing  <- Searched: finger tape for climbing | so good
+      coffee  <- Searched: coffee scale with timer
+      vinyl  <- Searched: 70s soul compilations vinyl | again
+      birding  <- Searched: birding binoculars 8x32 | again
+      film developing  <- Searched: film developing kit black and white
+      film  <- Searched: film developing kit black and white
+merged interests (12):
+  - climbing   <- "Liked: Climbing shoe resole before and after"
+  - coffee   <- "Searched: coffee scale with timer"
+  - baking   <- "Liked: Recipe: five ingredient pasta bake"
+  - gardening
+  - games   <- "Liked: Solo mode for a worker placement game | worth a try"
+  - music
+  - bouldering   <- "Liked: Beginner bouldering tips: footwork before strength"
+  - vinyl   <- "Liked: Cleaning vinyl with a carbon fiber brush"
+  - film   <- "Liked: Pocket film camera, a love letter"
+  - plants
+  - birding   <- "Searched: birding binoculars 8x32 | again"
+  - film developing   <- "Liked: Why I still develop film at home | week 3"
+indexed 614 unique records with NLEmbedding.sentence.en in 1.7 s
+
+total 38.1 s (model 35.0 s, index 1.7 s), 19 model calls, 16891 prompt tokens, 7/7 chunks read, 0 split retries, 0 skipped records, 0 failed gift lookups
+  Reading your liked posts    8.3 s
+  Reading your searches    5.8 s
+  Merging interests    0.0 s
+  Indexing records    1.7 s
+  Finding gifts   22.2 s
   - Climbing gym day pass: Supports climbing interest; searched for 'climbing gym near me day pass'
   - Climbing shoe resole: Supports climbing interest; searched for 'climbing shoe resole before and after'
-  - Climbing gym day pass: Supports climbing interest; searched for 'climbing gym near me day pass'
-  - Climbing shoe resole: Supports climbing interest; searched for 'climbing shoe resole before and after'
-  - Sunrise run above the treeline: Supports interest in running with a specific scenic run mentioned
-  - Headlamp for night running: Supports interest in running with a night running headlamp mentioned
-  - Recipe book on pasta: The interest in baking is supported by the liked recipe: five ingredient pasta bake
-  - Digital baking cookbook: The interest in baking is supported by the liked recipe: five ingredient pasta bake
   - Digital coffee scale with timer: Searches for coffee scales with timers appear frequently, indicating interest in precise brewing tools
-  - Coffee grinder with timer: Searches for coffee scales with timers suggest interest in tools that help manage brewing time, suggesting a need for efficient coffee preparation tools
-  - Digital coffee scale with timer: Searches for coffee scales with timers appear frequently, indicating interest in precise brewing tools
-  - Coffee grinder with timer: Searches for coffee scales with timers suggest interest in tools that help manage brewing time, suggesting a need for efficient coffee preparation tools
+  - Coffee grinder with timer: Searches for coffee brewing times suggest a focus on timing, suggesting a tool that helps with timing would be useful
+  - Five ingredient pasta bake kit: The interest in baking is supported by liking 'Recipe: five ingredient pasta bake'
+  - Recipe book on sourdough: The interest in baking is supported by liking 'Feeding schedule for a sleepy sourdough starter'
   - Terracotta pots with saucers: Supports gardening interest, as terracotta pots with saucers was searched multiple times
-  - Finger tape for climbing: Supports gardening indirectly, as climbing is a related physical activity often associated with gardening tasks
-  - Terracotta pots with saucers: Supports gardening interest, as terracotta pots with saucers was searched multiple times
-  - Finger tape for climbing: Supports gardening indirectly, as climbing is a related physical activity often associated with gardening tasks
-  - Music sheet with lyrics: Supports music interest, as lyrics are mentioned in search and interest
-  - Instrument maintenance kit: Supports music interest, as lyrics and music imply an appreciation for musical instruments
-  - Music sheet with lyrics: Supports music interest, as lyrics are mentioned in search and interest
-  - Instrument maintenance kit: Supports music interest, as lyrics and music imply an appreciation for musical instruments
-  - Dot grid notebook that handles fountain ink: Supports interest in books and is repeatedly liked in records
-  - Dot grid notebook that handles fountain ink: Supports interest in books and is repeatedly liked in records
-  - Bird feeder with birdseed: Supports interest in birds through repeated searches for window bird feeders
-  - Birdwatching guidebook: Supports interest in birds through repeated searches for field guides to birds
+  - Finger tape for climbing: Supports gardening indirectly, as climbing is a related physical activity that can benefit gardening tasks
+  - Solo mode worker placement game: Supports interest in solo mode for a worker placement game
+  - Two-player cozy board game: Supports interest in a board game for two players cozy
+  - Music sheet with lyrics: Supports music interest, as lyrics are searched for.
+  - Instrument case: Supports music interest, as lyrics are searched for.
+  - Bouldering shoes for wide feet: Supports interest in bouldering and relates to search for wide-fit footwear
+  - Finger tape for climbing: Supports interest in bouldering and relates to search for climbing accessories
+  - Vinyl record stand: Supports vinyl collecting and organizes records like 70s soul compilations.
+  - Vinyl cleaning kit: Maintains vinyl quality for 70s soul compilations and preserves the records.
+  - Film developing kit black and white: Supports interest in film development, supported by searches and likes
+  - 35mm film bulk loader: Supports interest in film use, supported by searches
+  - Plant mister: Searches for plant mists suggest this interest in plant care
+  - Terracotta pots with saucers: Searches for terracotta pots indicate a focus on plant display
+  - Birding binoculars 8x32: Supports birding interest, as shown by repeated searches for binoculars
+  - Dawn chorus recording from the trailhead: Supports birding interest, as indicated by multiple likes for related recordings
+  - Film developing kit black and white: Supports film developing interest from search and record
+  - 35mm film bulk loader: Supports film developing interest from search and record
 
-=== C. The same topic pass again (cache) ============================
-liked posts again: 0.09 s, 0 model calls, 19 answers from cache
+=== C. The same liked posts again (cache) ===========================
+liked posts again: 0.05 s, 0 model calls, 4 answers from cache
 
 === D. Ask questions over all 2000 records (retrieval, no map step) ===
 
 Q: What does she do with film or cameras?
 A: She likes a pocket film camera [1, 15] and has searched for a 35mm film bulk loader [9]. [2]
-   2.0 s, prompt tokens 320, 15 notes packed
+   1.2 s, prompt tokens 320, 15 notes packed
 
 Q: Which birds or bird gear has she looked at?
 A: She has looked at:
 
 1. Field guide to birds of the region [1, 2, 19]
 3. Bird call app [3, 16]
-8. Window bird feeder suction [8, 9, 10, 11, 12, 15, 17, 18]
-11. Terracotta pots with saucers [7, 11, 12]
-   4.2 s, prompt tokens 383, 19 notes packed
+8. Window bird feeder suction [8, 9, 17, 18]
+11. Terracotta pots with saucers [11, 12]
+   2.0 s, prompt tokens 383, 19 notes packed
 
 Q: What should I get her for her birthday under $60?
-A: I do not know. [15] mentions a crate digging find for five dollars is "worth a try," but no specific birthday gift suggestion is provided.
-   3.7 s, prompt tokens 481, 19 notes packed
+A: I do not know. [5]
+   0.8 s, prompt tokens 481, 19 notes packed
 
 === Scorecard (what each approach noticed, out of 10 planted interests) ===
 A. One prompt, truncated
-  interests noticed: 2/10   grounded ideas: 33%   ideas: 6   15.6 s   1 calls   2905 prompt tokens   records read: 165/2000
-  missed: birdwatching, board games, film photography, fountain pens, houseplants, sourdough baking, specialty coffee, vinyl records
+  interests noticed: 4/10   grounded ideas: 67%   ideas: 6   21.2 s   1 calls   6813 prompt tokens   records read: 384/2000
+  missed: birdwatching, board games, film photography, fountain pens, houseplants, sourdough baking
+A2. One prompt, duplicates removed
+  interests noticed: 2/10   grounded ideas: 100%   ideas: 6   18.9 s   1 calls   6738 prompt tokens   records read: 351 of 614 unique
+  missed: birdwatching, board games, film photography, fountain pens, houseplants, sourdough baking, trail running, vinyl records
 B. Gleaner
-  interests noticed: 7/10   grounded ideas: 75%   ideas: 24   509.1 s   40 calls   87024 prompt tokens   records read: 2000/2000 (29/29 chunks)
-  missed: board games, film photography, houseplants
-.build/release/gleaner-demo --deadline 1200  31.83s user 5.99s system 6% cpu 9:01.55 total
+  interests noticed: 8/10   grounded ideas: 83%   ideas: 24   38.1 s   19 calls   16891 prompt tokens   records read: 2000/2000 (7/7 chunks)
+  missed: fountain pens, trail running
+
+metrics written to after6.json

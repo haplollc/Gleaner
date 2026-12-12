@@ -82,12 +82,35 @@ public struct Facts: BatchOutput {
     public init(items: [Fact]) { self.items = items }
 }
 
+// MARK: - Names only
+
+/// Plain strings are items too: a list of names is the cheapest answer a model can write.
+extension String: LineRenderable {
+    public var line: String { self }
+}
+
+/// Interests, hobbies or themes as short names: the fastest built-in shape, a small fraction of `Topics`' answer
+/// tokens. The model writes only the names; Gleaner looks up the evidence itself (`Extraction.evidence`).
+@Generable
+public struct Interests: BatchOutput {
+    @Guide(description: "Each different interest once, as one or two plain words, like climbing or coffee. Never a product, a brand or a post title", .maximumCount(12))
+    public var items: [String]
+
+    public init(items: [String]) { self.items = items }
+}
+
 // MARK: - Results
 
 /// The outcome of `Gleaner.extract`.
 public struct Extraction<Item: Sendable>: Sendable {
     public var items: [Item]
     public var report: RunReport
+    /// For each item, in the same order: positions in your `records` of up to three records that mention it, best
+    /// first. Found by a local keyword search after the model answers, so they are real records, never invented.
+    /// Empty for an item no record shares a word with.
+    public var sources: [[Int]] = []
+    /// The same records, word for word.
+    public var evidence: [[String]] = []
     /// Share of chunks read before the deadline (1 means everything was read).
     public var coverage: Double { report.chunksTotal > 0 ? Double(report.chunksRead) / Double(report.chunksTotal) : 1 }
 }
@@ -127,12 +150,24 @@ public struct ExtractOptions: Sendable {
     /// Merge the pooled items down to about this many with a tree reduce. `nil` keeps every unique item.
     public var reduceTo: Int?
     public var maxRecordsPerChunk: Int?
+    /// Read each identical record once (case and spacing ignored). The model learns nothing from a second copy.
+    public var dedupe = true
+    /// Tell every chunk what the chunks before it found, and ask it for new things only. Worth it when answers are
+    /// long (answer tokens are most of what a call costs); with short answers such as `Interests` it costs recall,
+    /// because the model lists less. Chunks are then read one after another.
+    public var newOnly = false
+    /// Drop items that no record supports, by keyword or by meaning (`Extraction.evidence` would be empty). On by
+    /// default: a small model sometimes names things that are not in the data ("knitting" in the demo), and an item
+    /// nothing supports is better dropped than shown. `report.unsupported` counts them.
+    public var requireEvidence = true
     public var progress: ProgressHandler?
 
     public init(label: String = "Reading", deadline: Duration? = nil, passes: Int = 1, reduceTo: Int? = nil,
-                maxRecordsPerChunk: Int? = nil, progress: ProgressHandler? = nil) {
+                maxRecordsPerChunk: Int? = nil, dedupe: Bool = true, newOnly: Bool = false, requireEvidence: Bool = true,
+                progress: ProgressHandler? = nil) {
         self.label = label; self.deadline = deadline; self.passes = passes; self.reduceTo = reduceTo
-        self.maxRecordsPerChunk = maxRecordsPerChunk; self.progress = progress
+        self.maxRecordsPerChunk = maxRecordsPerChunk; self.dedupe = dedupe; self.newOnly = newOnly
+        self.requireEvidence = requireEvidence; self.progress = progress
     }
 }
 
